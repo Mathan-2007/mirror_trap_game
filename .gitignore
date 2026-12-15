@@ -2,4 +2,15 @@ node_modules/
 dist/
 data/
 .env
+.env.*
+!.env.example
 *.sqlite*
+*.db
+*.db-*
+*.dump
+*.backup
+*.sql
+*.sql.gz
+*.pem
+*.key
+npm-debug.log*

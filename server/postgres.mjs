@@ -33,6 +33,6 @@ export async function openPostgresStore(connectionString){
  const overview=async()=>{const [visitors,completed,by,days]=await Promise.all([
   pool.query('SELECT COUNT(*)::int count FROM players'),pool.query('SELECT COUNT(*)::int count FROM results'),
   pool.query('SELECT mode,COUNT(*)::int completed,COUNT(DISTINCT player_id)::int players FROM results GROUP BY mode'),
-  pool.query("SELECT to_char(completed_at AT TIME ZONE 'UTC','YYYY-MM-DD') day,COUNT(*)::int completed,COUNT(DISTINCT player_id)::int players FROM results WHERE completed_at>=NOW()-INTERVAL '30 days' GROUP BY day ORDER BY day")]);return {visitors:visitors.rows[0].count,completed:completed.rows[0].count,byDifficulty:by.rows,last30Days:days.rows};};
+  pool.query("SELECT to_char(completed_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS \"day\",COUNT(*)::int completed,COUNT(DISTINCT player_id)::int players FROM results WHERE completed_at>=NOW()-INTERVAL '30 days' GROUP BY \"day\" ORDER BY \"day\"")]);return {visitors:visitors.rows[0].count,completed:completed.rows[0].count,byDifficulty:by.rows,last30Days:days.rows};};
  return {pool,player,stats,complete,remove,overview,health:()=>pool.query('SELECT 1'),close:()=>pool.end()};
 }

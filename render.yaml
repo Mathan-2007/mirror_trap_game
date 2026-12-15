@@ -3,12 +3,13 @@ services:
     name: mirror-trap
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run build
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: 22.16.0
+        value: '22.23.2'
       - key: NODE_ENV
         value: production
       - key: COOKIE_SECURE
