@@ -1,0 +1,43 @@
+export type AdUnit = {
+  approved: boolean;
+  key: string;
+  src: string;
+  container: string;
+  width: number;
+  height: number;
+  format: 'native' | 'jsasync';
+  // Copy JSAsync options exactly from Adsterra's approved Get Code snippet.
+  options?: { key: string; format: 'js'; async: true; container: string; params: Record<string, unknown> };
+};
+export type Slot = 'desktop' | 'mobile' | 'left' | 'right';
+// Approval is per unit AND format. Never convert the old iFRAME Sync keys to JSAsync.
+// Populate each slot with its own approved Get Code snippet before enabling it.
+// Existing Native Banner, placement 32881475; approved for mirror-trap.onrender.com.
+// Native is JSAsync by default; preserve its original code URL and container ID.
+const bottom: AdUnit = {
+  approved: true,
+  key: '8b03886b77a70873eac3eb6e929ee07d',
+  src: 'https://bauval.org/21/8b03886b77a70873eac3eb6e929ee07d',
+  container: 'container-8b03886b77a70873eac3eb6e929ee07d',
+  width: 728,
+  height: 250,
+  format: 'native',
+};
+export const adUnits: Record<Slot, AdUnit | null> = {
+  desktop: bottom,
+  mobile: bottom,
+  left: null,
+  right: null,
+};
+
+export function canLoadAd(unit: AdUnit | null): unit is AdUnit {
+  if (!unit?.approved || !/^[a-f0-9]{32}$/.test(unit.key)) return false;
+  let url: URL;
+  try { url = new URL(unit.src); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password || !url.pathname.includes(unit.key)) return false;
+  if (!unit.container || unit.width <= 0 || unit.height <= 0) return false;
+  if (unit.format === 'native') return unit.container === `container-${unit.key}`;
+  const options = unit.options;
+  return unit.format === 'jsasync' && options?.key === unit.key && options.format === 'js'
+    && options.async === true && options.container === unit.container;
+}

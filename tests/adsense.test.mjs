@@ -32,6 +32,16 @@ test('AdSense public pages receive fresh CSP nonces; admin stays isolated', asyn
       }
       assert.equal((html.match(/adsbygoogle\.js/g) || []).length, 1);
     }
+    for (const path of ['/partner-ads/desktop.html','/partner-ads/mobile.html','/partner-ads/left.html','/partner-ads/right.html','/partner-ads/native.html']) {
+      const retired = await fetch(base + path);
+      assert.equal(retired.status,404);
+      assert.equal(retired.headers.get('x-frame-options'),'DENY');
+      assert.match(retired.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    }
+    const api = await fetch(base + '/api/admin/overview');
+    assert.equal(api.status,404);
+    assert.equal(api.headers.get('x-frame-options'),'DENY');
+    assert.match(api.headers.get('content-security-policy'), /script-src 'self';/);
     const admin = await fetch(base + '/admin.html');
     assert.doesNotMatch(await admin.text(), /adsbygoogle/);
     assert.match(admin.headers.get('content-security-policy'), /script-src 'self';/);

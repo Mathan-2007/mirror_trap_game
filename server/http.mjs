@@ -24,14 +24,7 @@ export function handler(store,{dist=resolve('dist'),secure=false,origin='',admin
  }
  if(!['GET','HEAD'].includes(method))throw new ApiError(405,'Method not allowed');
  let path=resolve(dist,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname));if(!path.startsWith(resolve(dist)+sep))throw new ApiError(404,'Not found');try{if(!(await stat(path)).isFile())throw new Error();}catch{throw new ApiError(404,'Not found. Build the React frontend first.');}let bytes=await readFile(path);
- // Allow framing only for the three isolated ad documents.
- const adFramePaths = ['desktop.html','mobile.html','native.html','left.html','right.html'].map(name=>resolve(dist,'partner-ads',name));
- if(adFramePaths.includes(path)){
-  res.setHeader('X-Frame-Options','SAMEORIGIN');
-  res.setHeader('Content-Security-Policy',"sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src https: data:; script-src https: 'unsafe-inline'; style-src https: 'unsafe-inline'; img-src https: data: blob:; frame-src https:; connect-src https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
-  res.setHeader('X-Robots-Tag','noindex, nofollow');
- }
- else if(extname(path)==='.html'&&bytes.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=')){
+ if(extname(path)==='.html'&&bytes.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=')){
   const nonce=randomBytes(24).toString('base64');
   bytes=Buffer.from(bytes.toString('utf8').replace(/<script\b/g,`<script nonce="${nonce}"`));
   // Google's supported strict CSP allows the trusted loader's dynamic scripts.

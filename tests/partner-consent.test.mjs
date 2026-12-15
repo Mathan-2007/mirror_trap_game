@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+import { JSDOM } from 'jsdom';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+test('consent, viewport changes, withdrawal, and old declines control direct partner scripts', async () => {
+  const cache=resolve('node_modules/.cache');await mkdir(cache,{recursive:true});
+  const dir=await mkdtemp(join(cache,'partner-test-'));
+  const entry=join(dir,'component.mjs');
+  await build({entryPoints:['src/PartnerAds.tsx'],outfile:entry,bundle:true,format:'esm',platform:'node',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env.PROD':'true','import.meta.env.VITE_ADSTERRA_ENABLED':'"true"','import.meta.env.VITE_ADSTERRA_SIDES_ENABLED':'"true"','import.meta.env.VITE_H5_ADS_ENABLED':'"false"'}});
+  const {default:PartnerAds}=await import(pathToFileURL(entry).href);
+  const dom=new JSDOM('<div id="app"></div>',{url:'https://mirror-trap.onrender.com'});
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,MutationObserver:dom.window.MutationObserver,IS_REACT_ACT_ENVIRONMENT:true});
+  let width=1280;const media=[];
+  dom.window.matchMedia=query=>{
+    const minimum=Number(query.match(/\d+/)[0]);const listeners=new Set();
+    const item={get matches(){return width>=minimum;},addEventListener:(_event,fn)=>listeners.add(fn),removeEventListener:(_event,fn)=>listeners.delete(fn),update:()=>listeners.forEach(fn=>fn())};
+    media.push(item);return item;
+  };
+  let root=createRoot(document.getElementById('app'));
+  const render=async()=>{await act(async()=>root.render(React.createElement(PartnerAds)));};
+  const settle=async()=>{await act(async()=>new Promise(r=>setTimeout(r,25)));};
+  const click=async label=>{const button=Array.from(document.querySelectorAll('button')).find(b=>b.textContent===label);assert.ok(button,label);await act(async()=>button.click());await settle();};
+  try {
+    await render();await settle();assert.equal(document.querySelectorAll('script').length,0);
+    await click('No thanks');assert.equal(document.querySelectorAll('script').length,0);
+    await click('Partner ad preferences');await click('Allow partner ads');
+    assert.equal(document.querySelectorAll('script').length,1);assert.equal(document.querySelectorAll('iframe').length,0);
+    assert.equal(document.querySelectorAll('.partner-rail').length,0,'unconfigured rails leave no placeholders');
+    await act(async()=>{width=375;media.forEach(m=>m.update());});await settle();
+    assert.equal(document.querySelectorAll('script').length,1,'responsive native banner is not reinvoked');
+    await click('Partner ad preferences');await click('No thanks');
+    assert.equal(document.querySelectorAll('script').length,0);assert.match(document.body.textContent,/Reload when you finish this puzzle/);
+    await act(async()=>root.unmount());
+    localStorage.removeItem('mt-partner-ads-choice-v2');localStorage.setItem('mt-partner-ads-choice-v1','decline');
+    root=createRoot(document.getElementById('app'));await render();await settle();
+    assert.equal(document.querySelectorAll('script').length,0);assert.doesNotMatch(document.body.textContent,/Allow partner ads/);
+  } finally {
+    await act(async()=>root.unmount());dom.window.close();await rm(dir,{recursive:true,force:true});
+  }
+});
