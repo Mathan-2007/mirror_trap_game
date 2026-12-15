@@ -1,0 +1,7 @@
+import {mkdirSync,writeFileSync} from 'node:fs';
+// Accept the actual script URLs from two independently approved 160x600 Adsterra units.
+const [left,right]=process.argv.slice(2);
+function parse(v){if(!v)throw Error('Provide both approved 160x600 script URLs.');const u=new URL(v);const m=u.pathname.match(/^\/22\/([a-f0-9]{32})$/i);if(u.protocol!=='https:'||!m||u.username||u.password||u.search||u.hash||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(u.hostname)||u.port)throw Error('Unexpected Adsterra script URL; verify exact code with provider.');return {key:m[1],url:u.href};}
+const a=parse(left),b=parse(right);if(a.key===b.key)throw Error('Two distinct approved unit keys are required.');
+mkdirSync('public/partner-ads',{recursive:true});for(const [name,unit] of [['left',a],['right',b]]){writeFileSync(`public/partner-ads/${name}.html`,`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Advertisement</title><style>html,body{margin:0;padding:0;background:transparent;text-align:center;overflow:hidden}</style></head><body><script>atOptions={'key':'${unit.key}','format':'iframe','height':600,'width':160,'params':{}};</script><script data-cfasync="false" src="${unit.url}"></script></body></html>\n`);}
+console.log('Created distinct side ad documents. Enable only after provider confirms both placements and the iframe method.');
