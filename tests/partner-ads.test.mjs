@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { mountPartnerAd } from '../src/partner-ad-loader.ts';
+import { mountPartnerAd, hasAdContent } from '../src/partner-ad-loader.ts';
 import { canLoadAd } from '../src/partner-ad-units.ts';
 
 // Synthetic fixtures only; never contact an ad network during tests.
@@ -29,31 +29,60 @@ test('direct container loader waits for provider content, never wraps or reads f
     assert.equal(host.querySelectorAll('script').length,1);
     assert.equal(host.querySelectorAll('iframe').length,0);
     host.querySelector('script').dispatchEvent(new dom.window.Event('load'));
-    assert.deepEqual(visibility,[],'script load is not an ad render');
+    assert.deepEqual(visibility,[false],'script load is not an ad render');
     const frame=dom.window.document.createElement('iframe');frame.src='https://creative.example/ad';frame.height='50';
     host.querySelector('#'+unit.container).append(frame);
     await wait();frame.dispatchEvent(new dom.window.Event('load'));
-    assert.deepEqual(visibility,[true]);
+    assert.deepEqual(visibility,[false,true]);
     cleanup();assert.equal(host.children.length,0);
     const again=mountPartnerAd(host,unit,v=>visibility.push(v));await wait();
     assert.equal(host.children.length,0,'no duplicate request after remount');again();
   } finally { dom.window.close(); }
 });
 
-test('cancelled effects do not request ads; failed and timed-out slots collapse', async () => {
+test('cancelled effects do not request ads; empty and failed loaders still accept late content', async () => {
   const {dom,host}=page();const visibility=[];
+  const timer=dom.window.setTimeout.bind(dom.window);
+  dom.window.setTimeout=(fn,ms,...args)=>timer(fn,ms===15000?5:ms,...args);
   try {
     mountPartnerAd(host,unit,v=>visibility.push(v))();await wait();assert.equal(host.children.length,0);
     const cleanup=mountPartnerAd(host,unit,v=>visibility.push(v));await wait();
-    host.querySelector('script').dispatchEvent(new dom.window.Event('error'));
-    assert.equal(host.querySelector('#'+unit.container),null);assert.deepEqual(visibility,[false]);cleanup();
+    const container=host.querySelector('#'+unit.container);
+    host.querySelector('script').dispatchEvent(new dom.window.Event('error'));await wait();
+    assert.deepEqual(visibility,[false]);assert.ok(container.isConnected);
+    const nested=dom.window.document.createElement('div');
+    nested.innerHTML='<a href="https://creative.example"><span>Provider creative</span></a>';
+    container.append(nested);await wait();await wait();
+    assert.equal(visibility.at(-1),true);assert.equal(host.querySelectorAll('script').length,1);
+    nested.remove();await wait();await wait();assert.equal(visibility.at(-1),false);
+    cleanup();assert.equal(host.children.length,0);
   } finally { dom.window.close(); }
-  const next=page();const timer=next.dom.window.setTimeout.bind(next.dom.window);
-  next.dom.window.setTimeout=(fn,ms,...args)=>timer(fn,ms===15000?5:ms,...args);
+});
+
+test('nested images, CSS backgrounds, srcdoc frames and changing styles are detected without frame access', async () => {
+  const {dom,host}=page();const visibility=[];
   try {
-    const cleanup=mountPartnerAd(next.host,unit,v=>visibility.push(v));await wait();
-    assert.equal(next.host.children.length,0);assert.equal(visibility.at(-1),false);cleanup();
-  } finally { next.dom.window.close(); }
+    const cleanup=mountPartnerAd(host,unit,v=>visibility.push(v));await wait();
+    const container=host.querySelector('#'+unit.container);
+    container.innerHTML='<div><div class="creative"></div></div>';
+    await wait();assert.equal(visibility.at(-1),false,'empty nested wrappers do not count');
+    const creative=container.querySelector('.creative');
+    creative.style.backgroundImage='url(https://creative.example/image.png)';
+    creative.style.height='180px';await wait();await wait();assert.equal(visibility.at(-1),true);
+    creative.style.display='none';await wait();await wait();assert.equal(visibility.at(-1),false);
+    creative.remove();
+    const image=dom.window.document.createElement('img');image.src='https://creative.example/native.png';
+    container.firstChild.append(image);await wait();await wait();assert.equal(visibility.at(-1),true);
+    image.dispatchEvent(new dom.window.Event('error'));await wait();assert.equal(visibility.at(-1),false);
+    image.remove();
+    const frame=dom.window.document.createElement('iframe');frame.srcdoc='<p>Ad content</p>';
+    Object.defineProperty(frame,'contentDocument',{get(){throw new Error('must not read iframe document');}});
+    container.append(frame);await wait();await wait();assert.equal(visibility.at(-1),true);
+    frame.remove();await wait();await wait();assert.equal(visibility.at(-1),false);
+    container.innerHTML='<img width="1" height="1" src="https://creative.example/pixel"><script>tracking()</script>';
+    assert.equal(hasAdContent(container),false,'tracking pixels and scripts are not ads');
+    cleanup();
+  } finally {dom.window.close();}
 });
 
 test('JSAsync uses independent queued options and cleans up on withdrawal', async () => {
@@ -65,4 +94,21 @@ test('JSAsync uses independent queued options and cleans up on withdrawal', asyn
     assert.equal(dom.window.atOptions,undefined,'must not use the shared iframe-sync global');
     cleanup();assert.deepEqual(dom.window.atAsyncOptions,[]);assert.equal(host.children.length,0);
   } finally { dom.window.close(); }
+});
+
+test('stylesheet-only late content is detected and cleanup stops observation', async () => {
+  const {dom,host}=page();const visibility=[];
+  try {
+    const cleanup=mountPartnerAd(host,unit,v=>visibility.push(v));await wait();
+    const container=host.querySelector('#'+unit.container);
+    container.innerHTML='<div class="late-creative"></div>';await wait();assert.equal(visibility.at(-1),false);
+    const style=dom.window.document.createElement('style');
+    style.textContent='.late-creative{height:180px;background-image:url(https://creative.example/late.png)}';
+    dom.window.document.head.append(style);
+    await new Promise(resolve=>setTimeout(resolve,1100));
+    assert.equal(visibility.at(-1),true);assert.equal(host.querySelectorAll('script').length,1);
+    cleanup();const count=visibility.length;
+    container.innerHTML='<img src="https://creative.example/removed.png">';await wait();
+    assert.equal(visibility.length,count);assert.equal(host.children.length,0);
+  } finally {dom.window.close();}
 });

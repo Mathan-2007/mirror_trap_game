@@ -13,7 +13,7 @@ function useMedia(query:string){const [matches,setMatches]=React.useState(()=>wi
 function Banner({unit}:{unit:AdUnit}){
  const host=React.useRef<HTMLDivElement>(null);const [visible,setVisible]=React.useState(false);
  React.useEffect(()=>{setVisible(false);if(!host.current)return;return mountPartnerAd(host.current,unit,setVisible);},[unit]);
- return <div className={`partner-ads-placement ${visible?'is-visible':'is-pending'}`} style={{width:unit.width,maxWidth:'100%'}}>
+ return <div className={`partner-ads-placement ${visible?'is-visible':'is-empty'}`} style={{width:'100%',maxWidth:unit.width}}>
   {visible&&<span className="partner-ads-label">Advertisement</span>}
   <div ref={host} className="partner-ads-content"/>
  </div>;

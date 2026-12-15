@@ -25,6 +25,9 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
     assert.equal(document.querySelectorAll('.partner-rail').length,0,'disabled sides must not reserve layout space');
   };
   const dom=new JSDOM('<div id="app"></div>',{url:'https://mirror-trap.onrender.com'});
+  const stylesheet=dom.window.document.createElement('style');
+  stylesheet.textContent=await readFile('src/partner-ads.css','utf8');
+  dom.window.document.head.append(stylesheet);
   Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,MutationObserver:dom.window.MutationObserver,IS_REACT_ACT_ENVIRONMENT:true});
   let width=1280;const media=[];
   dom.window.matchMedia=query=>{
@@ -42,9 +45,24 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
     await click('Partner ad preferences');await click('Allow partner ads');
     assert.equal(document.querySelectorAll('script').length,1);assert.equal(document.querySelectorAll('iframe').length,0);
     assertOnlyNative();
-    await act(async()=>{width=375;media.forEach(m=>m.update());});await settle();
-    assert.equal(document.querySelectorAll('script').length,1,'responsive native banner is not reinvoked');
-    assertOnlyNative();
+    const originalScript=document.querySelector('script');
+    for (const viewport of [320,360,390,430,1280]) {
+      await act(async()=>{width=viewport;media.forEach(m=>m.update());});await settle();
+      assertOnlyNative();
+      assert.equal(document.querySelector('script'),originalScript,'viewport changes reuse the same request');
+      const placement=document.querySelector('.partner-ads-placement');
+      assert.equal(placement.style.width,'100%');assert.equal(placement.style.maxWidth,'728px');
+    }
+    const container=document.querySelector('.partner-ads-content > div');
+    await act(async()=>{container.innerHTML='<div><img src="https://creative.example/native.png" width="320" height="180"></div>';});await settle();
+    assert.ok(document.querySelector('.partner-ads-placement.is-visible'));
+    const contentStyle=dom.window.getComputedStyle(document.querySelector('.partner-ads-content'));
+    assert.equal(contentStyle.height,'auto');assert.equal(contentStyle.overflow,'visible');
+    assert.notEqual(dom.window.getComputedStyle(document.querySelector('.partner-ads-placement')).maxHeight,'24px');
+    assert.equal(document.querySelector('.partner-ads-placement.is-pending'),null);
+    await act(async()=>container.replaceChildren());await settle();
+    assert.ok(document.querySelector('.partner-ads-placement.is-empty'));
+
     await click('Partner ad preferences');await click('No thanks');
     assert.equal(document.querySelectorAll('script').length,0);assert.match(document.body.textContent,/Reload when you finish this puzzle/);
     await act(async()=>root.unmount());
