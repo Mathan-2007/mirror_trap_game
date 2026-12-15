@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
@@ -22,6 +23,13 @@ export function handler(store,{dist=resolve('dist'),secure=false,origin='',admin
   throw new ApiError(405,'Method not allowed');
  }
  if(!['GET','HEAD'].includes(method))throw new ApiError(405,'Method not allowed');
- let path=resolve(dist,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname));if(!path.startsWith(resolve(dist)+sep))throw new ApiError(404,'Not found');try{if(!(await stat(path)).isFile())throw new Error();}catch{throw new ApiError(404,'Not found. Build the React frontend first.');}const bytes=await readFile(path);res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':u.pathname.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-cache'});res.end(method==='HEAD'?undefined:bytes);
+ let path=resolve(dist,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname));if(!path.startsWith(resolve(dist)+sep))throw new ApiError(404,'Not found');try{if(!(await stat(path)).isFile())throw new Error();}catch{throw new ApiError(404,'Not found. Build the React frontend first.');}let bytes=await readFile(path);
+ if(extname(path)==='.html'&&bytes.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=')){
+  const nonce=randomBytes(24).toString('base64');
+  bytes=Buffer.from(bytes.toString('utf8').replace(/<script\b/g,`<script nonce="${nonce}"`));
+  // Google's supported strict CSP allows the trusted loader's dynamic scripts.
+  res.setHeader('Content-Security-Policy',`object-src 'none'; script-src 'nonce-${nonce}' 'unsafe-inline' 'unsafe-eval' 'strict-dynamic' https: http:; base-uri 'none'; frame-ancestors 'none'`);
+ }
+ res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Cache-Control':u.pathname.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-cache'});res.end(method==='HEAD'?undefined:bytes);
  }catch(e){if(res.headersSent){res.end();return;}if(!(e instanceof ApiError))console.error(e);json(res,e.status||500,{error:e.status?e.message:'Internal server error'});}};}
 export const nativeServer=(store,options)=>createServer(handler(store,options));
