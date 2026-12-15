@@ -1,4 +1,4 @@
-# Mirror Trap — full-stack edition 1.1
+# Mirror Trap — full-stack edition 1.2
 
 The approved Classic Edition interface, with a real React + TypeScript frontend, Express/Node.js API and persistent SQLite database. No sign-in is required. The original puzzle engine, daily/unlimited modes, easy/medium/hard, settings, mobile controls, undo/hints, local statistics and challenge sharing are retained. Completed games now sync to an anonymous browser profile. The API checks legal moves against the deterministic puzzle engine, computes the number of moves and hints, and rejects unfinished games. Elapsed time is client-reported; no cheat-proof leaderboard is claimed.
 
@@ -34,6 +34,8 @@ SQLite tables: `players` (hashed anonymous token), `puzzles` (difficulty + seed)
 Admin API disabled unless `ADMIN_TOKEN` is configured. Metrics are anonymous browser profiles and completed puzzles, not unique people or verified ad impressions. Example: `curl -H "Authorization: Bearer $ADMIN_TOKEN" http://localhost:4000/api/admin/overview`. Never put the token into frontend code. `/admin.html` is a small owner-only-by-token dashboard; the page itself is public but the data endpoint requires authorization.
 
 ## Deployment
+For Render + Neon PostgreSQL, follow [DEPLOY.md](DEPLOY.md). Version 1.2 selects PostgreSQL when DATABASE_URL is set, otherwise SQLite remains available locally. The optional SQLite import script preserves stored results.
+
 `docker compose up --build -d` starts the full stack with a persistent data volume. For public deployment use a Node-capable host with persistent disk; a static Pages upload alone will not run this API. Set `PUBLIC_ORIGIN=https://your-real-domain`, `COOKIE_SECURE=true`, and a strong `ADMIN_TOKEN` in host environment; terminate HTTPS at the hosting proxy. The optional `.env` file is consumed by Docker Compose; for direct Node execution export variables in your shell or use `node --env-file=.env --experimental-strip-types server/index.mjs`. Back up SQLite with a consistent SQLite backup operation (do not copy a live WAL database file alone). Scale beyond a single instance only after adopting a shared DB and rate limiter. Add monitoring, abuse protection and backups before public launch.
 
 ## Tests and limitations
