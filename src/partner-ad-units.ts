@@ -11,8 +11,10 @@ export type AdUnit = {
 };
 export type Slot = 'desktop' | 'mobile' | 'left' | 'right';
 // Approval is per unit AND format. Never convert the old iFRAME Sync keys to JSAsync.
-// Populate each slot with its own approved Get Code snippet before enabling it.
+// Supplied side iFRAME Sync codes are preserved in config/adsterra-disabled-sync.json.
+// They intentionally remain outside this executable manifest until a supported code is supplied.
 // Existing Native Banner, placement 32881475; approved for mirror-trap.onrender.com.
+// User confirmed this same responsive native unit for both desktop and mobile.
 // Native is JSAsync by default; preserve its original code URL and container ID.
 const bottom: AdUnit = {
   approved: true,

@@ -1,0 +1,32 @@
+{
+  "left": {
+    "enabled": false,
+    "reason": "iFRAME Sync is not enabled in the direct asynchronous integration. Obtain provider-supported code before activation.",
+    "atOptions": {
+      "key": "a9bc3214a0a41435c491d019afaf2367",
+      "format": "iframe",
+      "height": 600,
+      "width": 160,
+      "params": {}
+    },
+    "script": {
+      "data-cfasync": "false",
+      "src": "https://bauval.org/22/a9bc3214a0a41435c491d019afaf2367"
+    }
+  },
+  "right": {
+    "enabled": false,
+    "reason": "iFRAME Sync is not enabled in the direct asynchronous integration. Obtain provider-supported code before activation.",
+    "atOptions": {
+      "key": "4296103d148484b8e79ee6fc6e52f20e",
+      "format": "iframe",
+      "height": 300,
+      "width": 160,
+      "params": {}
+    },
+    "script": {
+      "data-cfasync": "false",
+      "src": "https://bauval.org/22/4296103d148484b8e79ee6fc6e52f20e"
+    }
+  }
+}

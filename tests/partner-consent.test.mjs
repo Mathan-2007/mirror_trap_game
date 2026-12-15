@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
@@ -14,6 +14,16 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
   const entry=join(dir,'component.mjs');
   await build({entryPoints:['src/PartnerAds.tsx'],outfile:entry,bundle:true,format:'esm',platform:'node',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env.PROD':'true','import.meta.env.VITE_ADSTERRA_ENABLED':'"true"','import.meta.env.VITE_ADSTERRA_SIDES_ENABLED':'"true"','import.meta.env.VITE_H5_ADS_ENABLED':'"false"'}});
   const {default:PartnerAds}=await import(pathToFileURL(entry).href);
+  const disabled=JSON.parse(await readFile('config/adsterra-disabled-sync.json','utf8'));
+  const assertOnlyNative=()=>{
+    const sources=Array.from(document.querySelectorAll('script')).map(script=>script.src);
+    assert.deepEqual(sources,['https://bauval.org/21/8b03886b77a70873eac3eb6e929ee07d']);
+    for(const unit of Object.values(disabled)) {
+      assert.equal(unit.enabled,false);
+      assert.ok(!sources.includes(unit.script.src),'disabled sync code must never be requested');
+    }
+    assert.equal(document.querySelectorAll('.partner-rail').length,0,'disabled sides must not reserve layout space');
+  };
   const dom=new JSDOM('<div id="app"></div>',{url:'https://mirror-trap.onrender.com'});
   Object.assign(globalThis,{window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,MutationObserver:dom.window.MutationObserver,IS_REACT_ACT_ENVIRONMENT:true});
   let width=1280;const media=[];
@@ -31,9 +41,10 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
     await click('No thanks');assert.equal(document.querySelectorAll('script').length,0);
     await click('Partner ad preferences');await click('Allow partner ads');
     assert.equal(document.querySelectorAll('script').length,1);assert.equal(document.querySelectorAll('iframe').length,0);
-    assert.equal(document.querySelectorAll('.partner-rail').length,0,'unconfigured rails leave no placeholders');
+    assertOnlyNative();
     await act(async()=>{width=375;media.forEach(m=>m.update());});await settle();
     assert.equal(document.querySelectorAll('script').length,1,'responsive native banner is not reinvoked');
+    assertOnlyNative();
     await click('Partner ad preferences');await click('No thanks');
     assert.equal(document.querySelectorAll('script').length,0);assert.match(document.body.textContent,/Reload when you finish this puzzle/);
     await act(async()=>root.unmount());
