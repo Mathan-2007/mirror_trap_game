@@ -104,7 +104,13 @@ export function mountPartnerAd(host: HTMLElement, unit: AdUnit, onVisible: (visi
     script.src = unit.src;
     script.onload = schedule;
     script.onerror = schedule;
-    host.append(script);
+    if (unit.format === 'jsasync') {
+      script.type = 'text/javascript';
+      script.fetchPriority = 'high';
+      doc.head.append(script);
+    } else {
+      host.append(script);
+    }
     // Empty slots collapse, but observation continues for late provider content.
     // Only consent withdrawal/unmount disposes the loader; no timeout reinvokes it.
   }, 0);

@@ -28,8 +28,38 @@ const bottom: AdUnit = {
 export const adUnits: Record<Slot, AdUnit | null> = {
   desktop: bottom,
   mobile: bottom,
-  left: null,
-  right: null,
+   left: {
+    approved: true,
+    key: 'a9bc3214a0a41435c491d019afaf2367',
+    src: 'https://bauval.org/22/a9bc3214a0a41435c491d019afaf2367',
+    container: 'atContainer-a9bc3214a0a41435c491d019afaf2367',
+    width: 160,
+    height: 600,
+    format: 'jsasync',
+    options: {
+      key: 'a9bc3214a0a41435c491d019afaf2367',
+      format: 'js',
+      async: true,
+      container: 'atContainer-a9bc3214a0a41435c491d019afaf2367',
+      params: {},
+    },
+  },
+   right: {
+    approved: true,
+    key: '4296103d148484b8e79ee6fc6e52f20e',
+    src: 'https://bauval.org/22/4296103d148484b8e79ee6fc6e52f20e',
+    container: 'atContainer-4296103d148484b8e79ee6fc6e52f20e',
+    width: 160,
+    height: 300,
+    format: 'jsasync',
+    options: {
+      key: '4296103d148484b8e79ee6fc6e52f20e',
+      format: 'js',
+      async: true,
+      container: 'atContainer-4296103d148484b8e79ee6fc6e52f20e',
+      params: {},
+    },
+  },
 };
 
 export function canLoadAd(unit: AdUnit | null): unit is AdUnit {

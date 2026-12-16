@@ -15,14 +15,50 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
   await build({entryPoints:['src/PartnerAds.tsx'],outfile:entry,bundle:true,format:'esm',platform:'node',packages:'external',loader:{'.css':'empty'},define:{'import.meta.env.PROD':'true','import.meta.env.VITE_ADSTERRA_ENABLED':'"true"','import.meta.env.VITE_ADSTERRA_SIDES_ENABLED':'"true"','import.meta.env.VITE_H5_ADS_ENABLED':'"false"'}});
   const {default:PartnerAds}=await import(pathToFileURL(entry).href);
   const disabled=JSON.parse(await readFile('config/adsterra-disabled-sync.json','utf8'));
-  const assertOnlyNative=()=>{
-    const sources=Array.from(document.querySelectorAll('script')).map(script=>script.src);
-    assert.deepEqual(sources,['https://bauval.org/21/8b03886b77a70873eac3eb6e929ee07d']);
-    for(const unit of Object.values(disabled)) {
-      assert.equal(unit.enabled,false);
-      assert.ok(!sources.includes(unit.script.src),'disabled sync code must never be requested');
+  const nativeSrc =
+    'https://bauval.org/21/8b03886b77a70873eac3eb6e929ee07d';
+
+  const sideKeys = [
+    'a9bc3214a0a41435c491d019afaf2367',
+    '4296103d148484b8e79ee6fc6e52f20e'
+  ];
+
+  const sideSources = sideKeys.map(
+    key => 'https://bauval.org/22/' + key
+  );
+
+  const assertAds = (withSides) => {
+    const sources = Array.from(
+      document.querySelectorAll('script')
+    ).map(script => script.src);
+
+    assert.deepEqual(
+      sources.sort(),
+      [nativeSrc, ...(withSides ? sideSources : [])].sort()
+    );
+
+    assert.equal(window.atOptions, undefined);
+
+    const options = window.atAsyncOptions || [];
+
+    assert.deepEqual(
+      options.map(o => o.key).sort(),
+      withSides ? [...sideKeys].sort() : []
+    );
+
+    for (const option of options) {
+      assert.equal(option.format, 'js');
+      assert.equal(option.async, true);
+      assert.equal(
+        option.container,
+        'atContainer-' + option.key
+      );
+      assert.ok(document.getElementById(option.container));
     }
-    assert.equal(document.querySelectorAll('.partner-rail').length,0,'disabled sides must not reserve layout space');
+
+    for (const unit of Object.values(disabled)) {
+      assert.equal(unit.enabled, false);
+    }
   };
   const dom=new JSDOM('<div id="app"></div>',{url:'https://mirror-trap.onrender.com'});
   const stylesheet=dom.window.document.createElement('style');
@@ -43,13 +79,29 @@ test('consent, viewport changes, withdrawal, and old declines control direct par
     await render();await settle();assert.equal(document.querySelectorAll('script').length,0);
     await click('No thanks');assert.equal(document.querySelectorAll('script').length,0);
     await click('Partner ad preferences');await click('Allow partner ads');
-    assert.equal(document.querySelectorAll('script').length,1);assert.equal(document.querySelectorAll('iframe').length,0);
-    assertOnlyNative();
-    const originalScript=document.querySelector('script');
+    assert.equal(document.querySelectorAll('script').length,3);
+    assert.equal(document.querySelectorAll('iframe').length,0);
+    assertAds(true);
+    assert.equal(document.querySelectorAll('.partner-rail').length,2);
+
+    const originalScript=Array.from(
+      document.querySelectorAll('script')
+    ).find(script=>script.src===nativeSrc);
     for (const viewport of [320,360,390,430,1280]) {
       await act(async()=>{width=viewport;media.forEach(m=>m.update());});await settle();
-      assertOnlyNative();
-      assert.equal(document.querySelector('script'),originalScript,'viewport changes reuse the same request');
+      assertAds(false);
+      assert.equal(
+        document.querySelector('script'),
+        originalScript,
+        'viewport changes reuse the native request'
+      );
+
+      if (viewport < 1120) {
+        assert.equal(
+          document.querySelectorAll('.partner-rail').length,
+          0
+        );
+      }
       const placement=document.querySelector('.partner-ads-placement');
       assert.equal(placement.style.width,'100%');assert.equal(placement.style.maxWidth,'728px');
     }
