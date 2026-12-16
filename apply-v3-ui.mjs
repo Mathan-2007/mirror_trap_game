@@ -1,0 +1,4 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+const path='src/App.tsx';let s=readFileSync(path,'utf8');
+s=s.replace('generate(mode,\'v2-preview\')','generate(mode,\'v3-preview\')').replace('^daily-(v2-)?','^daily-(v[23]-)?').replace('Open blocked paths using mirror moves.','Plan mirror moves to open scattered walls.').replace('Open multiple barriers and find a detour.','Plan several mirror moves and take a detour.').replace('Easy has an open initial route. Medium and Hard require opening one or more blocked paths with mirror moves.','Easy offers a short solution. Medium requires mirror-wall planning for a shortest solution. Hard requires a detour and several strategic moves.');
+writeFileSync(path,s);console.log('Updated difficulty descriptions and daily seed label; existing UI and ad integration preserved.');

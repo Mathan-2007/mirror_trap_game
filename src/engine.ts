@@ -1,3 +1,4 @@
+import {V3_BANK} from './engine-v3-bank.ts';
 export type Mode = 'easy' | 'medium' | 'hard';
 export const MODES = {easy:{n:5, walls:5, hints:3, label:'Easy', description:'Find your rhythm.', time:'1–2 min'}, medium:{n:7,walls:13,hints:2,label:'Medium',description:'Think a few moves ahead.',time:'2–5 min'},hard:{n:10,walls:30,hints:1,label:'Hard',description:'Make every move count.',time:'5+ min'}} as const;
 export type Position = {p:number; walls:bigint};
@@ -96,8 +97,87 @@ function generateV2(mode:Mode,seed:string):Puzzle{
  }
  throw new Error('Unable to construct a verified puzzle');
 }
+// V3: exact, bounded A* over (player, dynamic wall mask), not a static maze.
+// Manhattan distance is admissible and consistent even when a move flips a wall.
+// A budget exhaustion is explicitly different from proving no solution exists.
+export type SolveResult={status:'solved';route:number[];expanded:number}|{status:'none'|'limit';expanded:number};
+export function solveV3(p:Puzzle,maxMoves:number,limit=12000,avoidOriginalWalls=false):SolveResult {
+ if(!Number.isInteger(maxMoves)||maxMoves<0||maxMoves>100)throw new Error('Invalid solver move bound');
+ type Node={s:Position;g:number;parent:Node|null};
+ const buckets:Node[][]=Array.from({length:maxMoves+1},()=>[]),n=p.n,goal=p.goal;
+ const stateKey=(s:Position)=>s.walls*BigInt(n*n)+BigInt(s.p);
+ const startH=distance(n,p.start,goal);if(startH>maxMoves)return {status:'none',expanded:0};
+ const seen=new Map<bigint,number>([[stateKey(p.initial),0]]);
+ buckets[startH].push({s:p.initial,g:0,parent:null});let expanded=0;
+ for(let f=startH;f<=maxMoves;f++)while(buckets[f].length){
+  const x=buckets[f].pop()!;if(x.g!==seen.get(stateKey(x.s)))continue;
+  if(x.s.p===goal){const route:number[]=[];for(let t:Node|null=x;t;t=t.parent)route.push(t.s.p);return {status:'solved',route:route.reverse(),expanded};}
+  if(expanded>=limit)return {status:'limit',expanded};expanded++;
+  for(const to of neighbors(n,x.s.p)){
+   if(avoidOriginalWalls&&blocked(p.initial,to))continue;
+   const s=step(p,x.s,to);if(!s)continue;
+   const g=x.g+1,h=g+distance(n,to,goal),k=stateKey(s);
+   if(h>maxMoves||(seen.get(k)??Infinity)<=g)continue;
+   seen.set(k,g);buckets[h].push({s,g,parent:x});
+  }
+ }
+ return {status:'none',expanded};
+}
+export const V3_RULES={easy:{min:8,max:8,streak:2,quadrants:2,interior:1,turns:2,openings:0,far:0},medium:{min:12,max:16,streak:3,quadrants:4,interior:5,turns:3,openings:1,far:3},hard:{min:20,max:26,streak:4,quadrants:4,interior:12,turns:5,openings:2,far:5}} as const;
+export function v3Shape(p:Puzzle):boolean{
+ const n=p.n,cfg=V3_RULES[p.mode],wall=(i:number)=>blocked(p.initial,i);
+ if(wall(p.start)||wall(p.goal)||neighbors(n,p.start).every(wall)||neighbors(n,p.goal).every(wall))return false;
+ let inner=0,count=0;const quadrants=new Set<number>();
+ for(let i=0;i<n*n;i++)if(wall(i)){count++;const r=Math.floor(i/n),c=i%n;quadrants.add(2*Number(r>=n/2)+Number(c>=n/2));if(r>0&&c>0&&r<n-1&&c<n-1)inner++;}
+ if(count!==MODES[p.mode].walls||quadrants.size<cfg.quadrants||inner<cfg.interior)return false;
+ for(let r=0;r<n;r++)for(let axis=0;axis<2;axis++){let streak=0;for(let c=0;c<n;c++){streak=wall(axis?c*n+r:r*n+c)?streak+1:0;if(streak>cfg.streak)return false;}}
+ return true;
+}
+export function v3RouteQuality(p:Puzzle,route:number[]):boolean{
+ const cfg=V3_RULES[p.mode],moves=route.length-1;
+ if(moves<cfg.min||moves>cfg.max)return false;
+ let turns=0;for(let i=2;i<route.length;i++)if(route[i]-route[i-1]!==route[i-1]-route[i-2])turns++;
+ if(turns<cfg.turns)return false;
+ const openings=new Set(route.filter(i=>blocked(p.initial,i)));
+ if(p.mode==='easy')return openings.size===0;
+ return openings.size>=cfg.openings&&[...openings].some(i=>distance(p.n,i,p.goal)>=cfg.far);
+}
+// Only accept an exact shortest route. For medium/hard also prove that no route
+// of that length or shorter can avoid all initially blocked cells.
+export function certifyV3(p:Puzzle,limit=12000):Puzzle|null{
+ if(!v3Shape(p))return null;
+ const cfg=V3_RULES[p.mode],solved=solveV3(p,cfg.max,limit);
+ if(solved.status!=='solved'||!v3RouteQuality(p,solved.route))return null;
+ if(p.mode!=='easy'&&solveV3(p,solved.route.length-1,limit,true).status!=='none')return null;
+ return {...p,route:solved.route};
+}
+function generateV3(mode:Mode,seed:string):Puzzle{
+ const r=rng('mirror-v3:'+mode+':'+seed),{n}=MODES[mode],start=n*(n-1),goal=n-1;
+ const pool=V3_BANK[mode],entry=pool[Math.floor(r()*pool.length)];
+ // The anti-diagonal is a true symmetry of the mirror rules and keeps both endpoints fixed.
+ // On odd boards avoid it: it can change quadrant membership at the center line.
+ const transform=n%2===0&&r()<.5?(i:number)=>(n-1-i%n)*n+n-1-Math.floor(i/n):(i:number)=>i;
+ let walls=0n;const raw=BigInt('0x'+entry[0]);for(let i=0;i<n*n;i++)if(raw&bit(i))walls|=bit(transform(i));
+ const fallback:Puzzle={mode,seed,n,start,goal,initial:{p:start,walls},route:entry[1].map(transform)};
+ // Make new irregular layouts by swapping wall/open cells. Bounded exact solving
+ // rejects shortcuts, invalid shapes, impossible puzzles and unproven candidates.
+ // No full-row barriers and no deterministic placement near the finish.
+ for(let attempt=0;attempt<3;attempt++){
+  let mask=walls;const swaps=1+Math.floor(r()*3);
+  for(let j=0;j<swaps;j++){
+   const solid:number[]=[],empty:number[]=[];for(let i=0;i<n*n;i++)if(i!==start&&i!==goal){(mask&bit(i)?solid:empty).push(i);}
+   mask^=bit(solid[Math.floor(r()*solid.length)])|bit(empty[Math.floor(r()*empty.length)]);
+  }
+  if(mask===walls)continue;
+  const candidate={...fallback,initial:{p:start,walls:mask},route:[]};
+  const accepted=certifyV3(candidate,6000);if(accepted)return accepted;
+ }
+ // Pre-certified pool guarantees a valid board even if all mutations fail.
+ return fallback;
+}
+
 // Versioned seeds keep old shared links, queued submissions and stored results valid.
-export function generate(mode:Mode,seed:string):Puzzle{return /^(v2-|daily-v2-)/.test(seed)?generateV2(mode,seed):generateLegacy(mode,seed);}
+export function generate(mode:Mode,seed:string):Puzzle{return /^(v3-|daily-v3-)/.test(seed)?generateV3(mode,seed):/^(v2-|daily-v2-)/.test(seed)?generateV2(mode,seed):generateLegacy(mode,seed);}
 export function shouldGenerateDifficulty(current:Mode,selected:Mode,daily:boolean){return current!==selected||!daily;}
 const key=(s:Position)=>`${s.p}:${s.walls.toString(36)}`;
 export function routeHint(p:Puzzle,s:Position):number|null{let cur=p.initial;for(const to of p.route.slice(1)){if(key(cur)===key(s))return to;const next=step(p,cur,to);if(!next)return null;cur=next;}return null;}
@@ -111,6 +191,6 @@ export function findHint(p:Puzzle,s:Position,limit=12000):number|null{
  for(let i=0;i<limit&&heap.length;i++){const node=pop();if(node.s.p===p.goal)return node.first<0?null:node.first;if(node.g>(seen.get(key(node.s))??Infinity))continue;for(const to of neighbors(p.n,node.s.p)){const next=step(p,node.s,to);if(!next)continue;const g=node.g+1,k=key(next);if((seen.get(k)??Infinity)<=g)continue;seen.set(k,g);push({s:next,first:node.first<0?to:node.first,g,f:g+distance(p.n,to,p.goal)*2});}}
  return null;
 }
-export function randomSeed(){return 'v2-'+Array.from(crypto.getRandomValues(new Uint32Array(2)),v=>v.toString(36)).join('-');}
-export function dailySeed(){return 'daily-v2-'+new Date().toISOString().slice(0,10);}
+export function randomSeed(){return 'v3-'+Array.from(crypto.getRandomValues(new Uint32Array(2)),v=>v.toString(36)).join('-');}
+export function dailySeed(){const date=new Date().toISOString().slice(0,10);return (date<'2026-12-17'?'daily-v2-':'daily-v3-')+date;}
 export function parseChallenge(search:string):{mode:Mode;seed:string}|null{const q=new URLSearchParams(search),mode=q.get('mode'),seed=q.get('seed');return mode&&Object.hasOwn(MODES,mode)&&seed&&/^[a-zA-Z0-9-]{1,64}$/.test(seed)?{mode:mode as Mode,seed}:null;}
